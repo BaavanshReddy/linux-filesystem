@@ -1,0 +1,12 @@
+help
+mkdir /test
+touch /test/file.txt
+write /test/file.txt "Content"
+cat /test/file.txt
+chmod 600 /test/file.txt
+ls -l /test
+rm /test/file.txt
+ls -l /test
+rmdir /test
+tree /
+exit

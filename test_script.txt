@@ -1,0 +1,24 @@
+mkdir /bin
+mkdir /etc
+mkdir /home
+mkdir /home/user
+mkdir /home/user/documents
+touch /home/user/documents/file1.txt
+touch /home/user/documents/file2.txt
+write /home/user/documents/file1.txt "Important data"
+write /home/user/documents/file2.txt "More important data"
+cat /home/user/documents/file1.txt
+ls -l /home/user/documents
+tree /
+pwd
+cd /home/user
+pwd
+cd documents
+pwd
+stat file1.txt
+chmod 755 /bin
+ls -l /bin
+save backup.fs
+load backup.fs
+tree /
+exit

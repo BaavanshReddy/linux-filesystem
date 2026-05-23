@@ -1,0 +1,5 @@
+filesystem
+*.o
+*.d
+demo.fs
+.DS_Store
