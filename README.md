@@ -1,106 +1,74 @@
 # Linux Filesystem Simulator
 
-A complete, production-quality implementation of a Linux-like virtual filesystem in C11, featuring hierarchical inode-based structures, permission management, and persistent serialization.
+A small Unix style virtual filesystem written in C11. It's inode based, has a directory tree, real permission bits, and saves itself to disk as a binary blob so the whole state survives across runs. There's a REPL on top that takes the usual commands (`ls`, `mkdir`, `chmod`, `cat`, etc.) so you can poke at it like a normal shell.
 
-## Overview
+I built this for my systems class and kept polishing it because it's a good exercise in pointers, careful memory management, and serialization.
 
-This project implements a fully functional filesystem simulator that mimics key features of real Linux filesystems:
+## What it does
 
-- **Inode-based architecture**: Each file and directory is represented by an inode with metadata (permissions, owner, timestamps)
-- **Hierarchical directory trees**: Support for nested directories with parent-child relationships
-- **Permission system**: Unix-style rwx permission bits (0755, 0644, etc.) with proper formatting
-- **Persistent storage**: Serialization/deserialization to binary files preserving complete filesystem state
-- **Interactive shell**: REPL interface supporting standard commands (ls, mkdir, rm, chmod, etc.)
-- **Relative and absolute path resolution**: Seamless handling of both `/absolute/path` and `relative/path` styles
-- **Memory safety**: Proper allocation/deallocation with no leaks, debugged with GDB and Valgrind
+* Each file and directory is an inode with metadata: permissions, owner, timestamps, parent pointer
+* Directories can nest as deep as you want (within the inode budget)
+* Permissions use the usual octal modes (0755, 0644, 0600) and print like `drwxr-xr-x`
+* The full state can be saved to a `.fs` file and loaded back later
+* An interactive shell with cwd tracking and `cd`
+* Both `/absolute/paths` and `relative/paths` resolve correctly
+* No memory leaks, verified with Valgrind and AddressSanitizer
 
-## Architecture
+## Source layout
 
-### Core Components
+**`fs.h` / `fs.c`** is the core. Holds the `Filesystem` struct, the inode table, and the superblock. Exposes `fs_init`, `fs_alloc_inode`, the two path lookup functions, and a recursive tree printer.
 
-**fs.h / fs.c** - Filesystem core
-- `Filesystem` structure managing inode table and superblock
-- `fs_init()` - Initialize filesystem with root directory
-- `fs_alloc_inode()` - Allocate free inode slots
-- `fs_find_by_path()` / `fs_find_by_path_relative()` - Path resolution (absolute and relative)
-- `fs_print_tree()` - Recursive directory tree printing
+**`inode.h` / `inode.c`** defines the inode itself. One struct for both files and directories, with a type tag. File inodes carry a data buffer and size, directory inodes carry a list of child ids.
 
-**inode.h / inode.c** - Inode abstraction
-- Unified inode structure for files and directories
-- Metadata: id, type, name, permissions, owner, timestamps, parent_id
-- File-specific: data buffer and size
-- Directory-specific: child inode list
+**`dir.h` / `dir.c`** handles `mkdir`, `rmdir`, plain and long form `ls`, and the child list bookkeeping.
 
-**dir.h / dir.c** - Directory operations
-- `dir_mkdir()` - Create directories with permissions
-- `dir_rmdir()` - Remove empty directories
-- `dir_ls()` / `dir_ls_long()` - List with optional long format
-- Child management: add/remove children from directory
+**`file.h` / `file.c`** handles `create`, `write`, `read`, and `delete`.
 
-**file.h / file.c** - File operations
-- `file_create()` - Create files with initial permissions
-- `file_write()` - Write content to files
-- `file_read()` - Read file content into buffer
-- `file_delete()` - Remove files from filesystem
+**`perm.h` / `perm.c`** turns octal modes into the `drwxr-xr-x` style strings, checks read/write/execute access, and implements `chmod`.
 
-**perm.h / perm.c** - Permission system
-- `perm_to_string()` - Convert octal modes to Linux-style strings (drwxr-xr-x)
-- `perm_check()` - Verify read/write/execute permissions
-- `chmod_inode()` - Change file/directory permissions
+**`serial.h` / `serial.c`** is the persistence layer. Plain `fwrite`/`fread` over a fixed layout.
 
-**serial.h / serial.c** - Persistence
-- `fs_save()` - Binary serialization to .fs files
-- `fs_load()` - Binary deserialization from .fs files
-- Uses fwrite/fread for efficient I/O
-
-**main.c** - Interactive shell
-- REPL with command parsing and dispatch
-- Support for 15+ filesystem commands
-- Current working directory (cwd) tracking
-- Full path resolution with cd command
+**`main.c`** is the REPL: command parsing, dispatch, cwd tracking, around 15 commands.
 
 ## Building
 
-### Prerequisites
-- GCC compiler with C11 support
-- GNU Make
-- Standard POSIX development tools (for GDB/Valgrind)
-
-### Compilation
+You need GCC with C11 support, GNU Make, and the usual POSIX dev tools.
 
 ```bash
 make
 ```
 
-This compiles the filesystem simulator:
+Under the hood that just runs:
+
 ```bash
-gcc -Wall -Wextra -std=c11 -g -o filesystem src/main.c src/fs.c src/inode.c src/dir.c src/file.c src/perm.c src/serial.c
+gcc -Wall -Wextra -std=c11 -g -o filesystem \
+    src/main.c src/fs.c src/inode.c src/dir.c \
+    src/file.c src/perm.c src/serial.c
 ```
 
-### Address Sanitizer Build (recommended for testing)
+For testing with AddressSanitizer on:
 
 ```bash
 make asan
 ./filesystem_asan
 ```
 
-This builds with AddressSanitizer to catch memory errors at runtime.
-
-### Clean Build
+Clean up:
 
 ```bash
 make clean
 ```
 
-## Usage
+## Using it
 
-### Starting the Simulator
+Start the REPL:
 
 ```bash
 ./filesystem
 ```
 
-You'll see:
+You'll get a prompt:
+
 ```
 Linux Filesystem Simulator
 Type 'help' for available commands
@@ -108,29 +76,29 @@ Type 'help' for available commands
 fs:/>
 ```
 
-### Available Commands
+### Commands
 
-| Command | Description |
-|---------|-------------|
+| Command | What it does |
+|---|---|
 | `ls [path]` | List directory contents |
-| `ls -l [path]` | Long format with permissions and sizes |
-| `mkdir <path>` | Create directory |
-| `touch <path>` | Create empty file |
-| `write <path> <content>` | Write content to file |
-| `cat <path>` | Display file contents |
-| `rm <path>` | Delete file |
-| `rmdir <path>` | Delete empty directory |
-| `chmod <octal> <path>` | Change permissions (e.g., `chmod 755 /bin`) |
-| `tree [path]` | Show directory tree starting from path |
-| `pwd` | Print current working directory |
+| `ls -l [path]` | Long form with permissions and size |
+| `mkdir <path>` | Make a directory |
+| `touch <path>` | Make an empty file |
+| `write <path> <content>` | Write content into a file |
+| `cat <path>` | Print a file |
+| `rm <path>` | Delete a file |
+| `rmdir <path>` | Delete an empty directory |
+| `chmod <octal> <path>` | Change permissions, e.g. `chmod 755 /bin` |
+| `tree [path]` | Recursive directory tree |
+| `pwd` | Print the current directory |
 | `cd <path>` | Change directory |
-| `stat <path>` | Show detailed inode information |
-| `save <filename>` | Save filesystem to binary file |
-| `load <filename>` | Load filesystem from binary file |
-| `help` | Show command help |
-| `exit` | Quit simulator |
+| `stat <path>` | Show full inode info |
+| `save <filename>` | Save the filesystem to a binary file |
+| `load <filename>` | Load a saved filesystem |
+| `help` | Command help |
+| `exit` | Quit |
 
-## Demo Session
+## A short session
 
 ```bash
 $ ./filesystem
@@ -171,50 +139,45 @@ fs:/> exit
 Goodbye!
 ```
 
-## Implementation Details
+## How a few things work
 
-### Path Resolution
+### Path resolution
 
-The filesystem handles both absolute and relative paths:
-- **Absolute paths** (starting with `/`): Resolved from root directory
-- **Relative paths**: Resolved from current working directory (cwd)
-- **Special tokens**: `.` refers to current directory
+If the path starts with `/`, the lookup walks from the root. Otherwise it walks from the cwd. The `.` token is the current directory.
 
-Example usage:
 ```bash
-fs:/home> cd ..        # Go to parent
-fs:/> cd home/user     # Relative path
+fs:/home> cd ..        # parent
+fs:/> cd home/user     # relative
 fs:/home/user> pwd
 /home/user
-fs:/home/user> cd /bin # Absolute path
+fs:/home/user> cd /bin # absolute
 fs:/bin>
 ```
 
-### Permission Formatting
+### Permission strings
 
-Permissions are stored as octal values (0755, 0644) and converted to standard Linux format:
+Stored as octal, printed in the standard Linux layout:
 
 ```
-Type + Owner(rwx) + Group(rwx) + Other(rwx)
+type + owner(rwx) + group(rwx) + other(rwx)
 d    + rwx        + r-x        + r-x
 
-Examples:
-0755 → drwxr-xr-x
-0644 → -rw-r--r--
-0600 → -rw-------
+0755 -> drwxr-xr-x
+0644 -> -rw-r--r--
+0600 -> -rw-------
 ```
 
-### Serialization Format
+### Save file layout
 
-The filesystem persists to binary files with this structure:
+The on disk format is fixed and minimal:
+
 1. Filesystem name (64 bytes)
-2. next_id counter (4 bytes)
-3. root_id (4 bytes)
-4. 128 inode structures (5120 bytes total)
+2. `next_id` counter (4 bytes)
+3. `root_id` (4 bytes)
+4. 128 inode structs (5120 bytes total)
 
-Total file size: ~5.2 KB per filesystem
+So a saved filesystem is about 5.2 KB total.
 
-Example:
 ```bash
 fs:/> save backup.fs
 Filesystem saved to 'backup.fs'
@@ -223,19 +186,19 @@ fs:/> load backup.fs
 Filesystem loaded from 'backup.fs'
 ```
 
-The entire filesystem state is preserved, including all files, directories, permissions, and metadata.
+Files, directories, permissions, parent pointers, and timestamps all round trip.
 
-## Memory Management
+## Memory management
 
-The implementation uses strict memory management:
-- All dynamically allocated memory is properly freed
-- Stack-allocated inodes in fixed-size array (no heap fragmentation)
-- Path parsing uses temporary allocations freed immediately
-- Validated with:
-  - AddressSanitizer: `make asan`
-  - Valgrind: `valgrind ./filesystem`
+I tried to be strict about this:
 
-Example Valgrind run (no leaks):
+* Every `malloc` has a matching `free`
+* The inode table is a fixed size array, so most of the structure lives on the stack
+* Path parsing allocates a temporary buffer that's freed immediately
+* Verified with both AddressSanitizer (`make asan`) and Valgrind
+
+A clean Valgrind run:
+
 ```
 ==12345== HEAP SUMMARY:
 ==12345==     in use at exit: 0 bytes in 0 blocks
@@ -243,61 +206,59 @@ Example Valgrind run (no leaks):
 ==12345==   total heap freed: 150 blocks
 ```
 
-## Debugging & Testing
+## Debugging
 
-### GDB Sessions
+GDB:
 
-Debug the filesystem with GDB:
 ```bash
 gdb ./filesystem
 (gdb) run
-fs:/> mkdir /test    # Set breakpoints as needed
+fs:/> mkdir /test
 (gdb) break fs.c:100
 (gdb) continue
 ```
 
-### Valgrind Memory Check
+Valgrind:
 
 ```bash
 valgrind --leak-check=full --show-leak-kinds=all ./filesystem
 ```
 
-### AddressSanitizer Testing
+ASan:
 
 ```bash
 make asan
 ./filesystem_asan
 ```
 
-## Constraints & Limits
+## Limits
 
-| Parameter | Value |
-|-----------|-------|
+| Knob | Value |
+|---|---|
 | Max inodes | 128 |
-| Max filename length | 64 characters |
+| Max filename length | 64 chars |
 | Max file size | 4096 bytes |
 | Max children per directory | 32 |
-| Max filesystem name | 64 characters |
+| Max filesystem name | 64 chars |
 
-## Technical Highlights
+These are deliberately small so the save file stays compact. Bumping any of them is a constant change in `fs.h`.
 
-- **C11 Standard**: Uses modern C features (designated initializers, inline functions)
-- **Zero Warnings**: Compiles cleanly with `-Wall -Wextra`
-- **Robust Path Parsing**: Handles edge cases (trailing slashes, empty components, deep nesting)
-- **Type Safety**: Explicit inode type checking (INODE_FILE vs INODE_DIR)
-- **Time Tracking**: created_at and modified_at timestamps on all inodes
-- **Hierarchical Integrity**: Parent pointers and bidirectional links prevent corruption
-- **Production Ready**: No memory leaks, proper error handling, clear error messages
+## Things worth calling out
 
-## Resume Bullets
+* C11, designated initializers and inline helpers where they helped
+* Compiles clean with `-Wall -Wextra`, zero warnings
+* Path parsing handles trailing slashes, empty components, and deep nesting
+* Inode types are explicitly checked everywhere (`INODE_FILE` vs `INODE_DIR`)
+* `created_at` and `modified_at` timestamps on every inode
+* Bidirectional parent/child pointers, so traversal never gets confused
 
-This project demonstrates:
+## What this project shows on a resume
 
-- Developed a Linux-like virtual filesystem in C supporting file creation, deletion, permission management, and recursive directory tree traversal.
-- Implemented hierarchical inode-based structures with serialization/deserialization for persistent state across sessions.
-- Supported a shell-like command interface (ls, mkdir, rm, chmod) over a modular VFS layer.
-- Debugged segmentation faults and memory corruption using GDB and Valgrind, achieving stable correct behavior.
+* Built a Linux style virtual filesystem in C with create, delete, permissions, and recursive directory traversal
+* Designed inode based hierarchical storage with binary serialization for persistence across sessions
+* Wrote a shell style command interface (`ls`, `mkdir`, `rm`, `chmod`) on top of a modular VFS layer
+* Tracked down segfaults and corruption bugs with GDB and Valgrind until everything came up clean
 
 ## License
 
-This is an educational portfolio project.
+Educational portfolio project.
